@@ -59,6 +59,21 @@ class SimulationParameters : public SimulationParametersBase
                 0.0);
         pp.load("G_Newton", bosonstar_params.Newtons_constant, 1.0);
 
+
+        // Optional perturbed-profile controls for the 1D boson-star solver.
+        // With the defaults below, the initial data are unchanged.
+        pp.load("bs_profile_mode", bosonstar_params.bs_profile_mode, 0);
+        pp.load("bs_perturb_type", bosonstar_params.bs_perturb_type, 0);
+        pp.load("bs_gauss_eps", bosonstar_params.bs_gauss_eps, 0.0);
+        pp.load("bs_gauss_r0", bosonstar_params.bs_gauss_r0, 10.0);
+        pp.load("bs_gauss_sigma", bosonstar_params.bs_gauss_sigma, 2.0);
+        pp.load("bs_gauss_r0_mode", bosonstar_params.bs_gauss_r0_mode, 0);
+        pp.load("bs_gauss_r0_fraction", bosonstar_params.bs_gauss_r0_fraction, 0.10);
+        pp.load("bs_gauss_sigma_mode", bosonstar_params.bs_gauss_sigma_mode, 0);
+        pp.load("bs_gauss_sigma_fraction", bosonstar_params.bs_gauss_sigma_fraction, 0.03);
+        pp.load("bs_gauss_radius_fraction_ref",
+                bosonstar_params.bs_gauss_radius_fraction_ref, 1.0e-2);
+
         // Mass extraction
         pp.load("activate_mass_extraction", activate_mass_extraction, 0);
         pp.load("num_mass_extraction_radii",
@@ -114,6 +129,44 @@ class SimulationParameters : public SimulationParametersBase
         pp.load("vars_inf_norm", vars_inf_norm, num_vars_inf_norm, 0);
 
         pp.load("flux_extraction_level", flux_extraction_level, 0);
+
+        // 3D excited-BS diagnostics adapted from the 2D/Cartoon workflow.
+        // These diagnostics do not change the evolution.
+        pp.load("activate_node_tracking", activate_node_tracking, 0);
+        pp.load("node_tracking_num_points", node_tracking_num_points, 1024);
+        pp.load("node_tracking_max_radius", node_tracking_max_radius, 160.0);
+        pp.load("node_tracking_rel_tol", node_tracking_rel_tol, 1.0e-8);
+        pp.load("node_tracking_min_abs_phi", node_tracking_min_abs_phi, 1.0e-12);
+        pp.load("node_tracking_support_rel_tol", node_tracking_support_rel_tol, 1.0e-3);
+        pp.load("node_tracking_lobe_rel_tol", node_tracking_lobe_rel_tol, 5.0e-3);
+        pp.load("node_tracking_chi_reliable_min", node_tracking_chi_reliable_min, 1.0e-2);
+        pp.load("node_tracking_center", node_tracking_center,
+                {0.5 * L, 0.5 * L, 0.5 * L});
+
+        pp.load("activate_shell_diagnostics", activate_shell_diagnostics, 0);
+        pp.load("shell_diagnostic_num_x", shell_diagnostic_num_x, 320);
+        pp.load("shell_diagnostic_num_y", shell_diagnostic_num_y, 160);
+        pp.load("shell_diagnostic_max_radius", shell_diagnostic_max_radius, 160.0);
+
+        pp.load("activate_morphology_diagnostics", activate_morphology_diagnostics, 0);
+        pp.load("morphology_axis_fraction", morphology_axis_fraction, 0.10);
+        pp.load("morphology_off_axis_fraction", morphology_off_axis_fraction, 0.20);
+        pp.load("morphology_peak_rel_threshold", morphology_peak_rel_threshold, 0.25);
+        pp.load("morphology_peak_min_separation", morphology_peak_min_separation, 3);
+        pp.load("morphology_chain_score_threshold", morphology_chain_score_threshold, 0.05);
+        pp.load("morphology_ring_score_threshold", morphology_ring_score_threshold, 0.05);
+        pp.load("morphology_chain_axis_min", morphology_chain_axis_min, 0.30);
+        pp.load("morphology_chain_offaxis_factor", morphology_chain_offaxis_factor, 0.75);
+        pp.load("morphology_bridge_threshold", morphology_bridge_threshold, 0.35);
+        pp.load("morphology_min_rho_rel", morphology_min_rho_rel, 1.0e-3);
+        pp.load("morphology_min_weight_rel", morphology_min_weight_rel, 1.0e-3);
+
+        pp.load("activate_collision_timeline_diagnostics",
+                activate_collision_timeline_diagnostics, 0);
+        pp.load("collision_sustained_outputs", collision_sustained_outputs, 3);
+        pp.load("collision_contact_bridge_threshold", collision_contact_bridge_threshold, 0.10);
+        pp.load("collision_common_bridge_threshold", collision_common_bridge_threshold, 0.35);
+        pp.load("collision_strong_bridge_threshold", collision_strong_bridge_threshold, 0.50);
 
         pp.load("star_track_centre", star_track_centre,
                 {0.5 * L, 0.5 * L, 0.5 * L});
@@ -181,6 +234,41 @@ class SimulationParameters : public SimulationParametersBase
     double star_track_width;
     int star_track_level;
     int flux_extraction_level;
+
+    // 3D excited-BS diagnostics adapted from the 2D/Cartoon workflow.
+    int activate_node_tracking;
+    int node_tracking_num_points;
+    double node_tracking_max_radius;
+    double node_tracking_rel_tol;
+    double node_tracking_min_abs_phi;
+    double node_tracking_support_rel_tol;
+    double node_tracking_lobe_rel_tol;
+    double node_tracking_chi_reliable_min;
+    std::array<double, CH_SPACEDIM> node_tracking_center;
+
+    int activate_shell_diagnostics;
+    int shell_diagnostic_num_x;
+    int shell_diagnostic_num_y;
+    double shell_diagnostic_max_radius;
+
+    int activate_morphology_diagnostics;
+    double morphology_axis_fraction;
+    double morphology_off_axis_fraction;
+    double morphology_peak_rel_threshold;
+    int morphology_peak_min_separation;
+    double morphology_chain_score_threshold;
+    double morphology_ring_score_threshold;
+    double morphology_chain_axis_min;
+    double morphology_chain_offaxis_factor;
+    double morphology_bridge_threshold;
+    double morphology_min_rho_rel;
+    double morphology_min_weight_rel;
+
+    int activate_collision_timeline_diagnostics;
+    int collision_sustained_outputs;
+    double collision_contact_bridge_threshold;
+    double collision_common_bridge_threshold;
+    double collision_strong_bridge_threshold;
 };
 
 #endif /* SIMULATIONPARAMETERS_HPP_ */

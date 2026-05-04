@@ -10,22 +10,274 @@
 #ifndef BOSONSTARSOLUTION_IMPL_HPP_
 #define BOSONSTARSOLUTION_IMPL_HPP_
 
+#include "SPMD.H"
+#include <algorithm>
+#include <cmath>
+#include <iostream>
+#ifdef CH_MPI
+#include <mpi.h>
+#endif
+
 BosonStarSolution::BosonStarSolution() {}
+
+double BosonStarSolution::gaussian_factor(const double r) const
+{
+    const double sigma2 = std::max(m_gauss_sigma * m_gauss_sigma, 1.0e-14);
+    const double dr = r - m_gauss_r0;
+    return exp(-(dr * dr) / sigma2);
+}
+
+// Effective profile radius used only for relative Gaussian placement.
+// It is the outermost radius where |p(r)| is still above
+// frac * max_r |p(r)|. For example, frac = 1e-2 gives an approximate
+// 1%-amplitude outer radius. This is not an ADM/Komar mass radius.
+double BosonStarSolution::compute_profile_outer_radius(const double frac) const
+{
+    if (gridsize <= 1 || p.empty() || radius_array.empty())
+    {
+        return -1.0;
+    }
+
+    const double frac_clamped = std::min(std::max(frac, 1.0e-14), 1.0);
+
+    double max_abs_p = 0.0;
+    for (int i = 0; i < gridsize; ++i)
+    {
+        max_abs_p = std::max(max_abs_p, std::abs(p[i]));
+    }
+
+    if (max_abs_p <= 0.0)
+    {
+        return -1.0;
+    }
+
+    const double threshold = frac_clamped * max_abs_p;
+
+    for (int i = gridsize - 1; i >= 0; --i)
+    {
+        if (std::abs(p[i]) >= threshold)
+        {
+            return radius_array[i];
+        }
+    }
+
+    return -1.0;
+}
+
+void BosonStarSolution::resolve_gaussian_parameters()
+{
+    const double R_ref = compute_profile_outer_radius(m_gauss_radius_fraction_ref);
+
+    bool used_relative_r0 = false;
+    bool used_relative_sigma = false;
+
+    if (m_gauss_r0_mode == 1 && R_ref > 0.0)
+    {
+        m_gauss_r0 = m_gauss_r0_fraction * R_ref;
+        used_relative_r0 = true;
+    }
+    else
+    {
+        m_gauss_r0 = m_gauss_r0_abs;
+    }
+
+    if (m_gauss_sigma_mode == 1 && R_ref > 0.0)
+    {
+        m_gauss_sigma = m_gauss_sigma_fraction * R_ref;
+        used_relative_sigma = true;
+    }
+    else
+    {
+        m_gauss_sigma = m_gauss_sigma_abs;
+    }
+
+    if (m_gauss_sigma <= 0.0)
+    {
+        if (procID() == 0)
+        {
+            std::cout << "Warning: resolved bs_gauss_sigma <= 0. "
+                      << "Resetting to 1e-7." << std::endl;
+        }
+        m_gauss_sigma = 1.0e-7;
+    }
+
+    if (procID() == 0)
+    {
+        std::cout << "Gaussian perturbation parameters: R_ref = " << R_ref
+                  << " from |p|/max|p| = " << m_gauss_radius_fraction_ref
+                  << ", r0 = " << m_gauss_r0
+                  << (used_relative_r0 ? " (relative)" : " (absolute)")
+                  << ", sigma = " << m_gauss_sigma
+                  << (used_relative_sigma ? " (relative)" : " (absolute)")
+                  << std::endl;
+    }
+}
+void BosonStarSolution::store_background_solution()
+{
+    // no-op placeholder: the current implementation keeps only the final arrays
+}
+
+void BosonStarSolution::apply_perturbation_to_profile()
+{
+    if (fabs(m_gauss_eps) <= 0.0) return;
+
+    for (int i = 0; i < gridsize; ++i)
+    {
+        const double g = gaussian_factor(radius_array[i]);
+        if (m_perturb_type == 0)
+        {
+            p[i] *= (1.0 + m_gauss_eps * g);
+        }
+        else
+        {
+            p[i] += m_gauss_eps * g;
+        }
+    }
+    rebuild_dp_from_p();
+}
+
+void BosonStarSolution::rebuild_dp_from_p()
+{
+    if (gridsize < 2) return;
+    dp[0] = 0.0;
+    for (int i = 1; i < gridsize - 1; ++i)
+    {
+        dp[i] = (p[i + 1] - p[i - 1]) / (2.0 * dx);
+    }
+    dp[gridsize - 1] = (p[gridsize - 1] - p[gridsize - 2]) / dx;
+}
+
+void BosonStarSolution::integrate_metric_fixed_profile()
+{
+    psi[0] = PSC;
+    dpsi[0] = 0.0;
+    omega[0] = OMC;
+    radius_array[0] = 0.0;
+
+    for (int i = 1; i < gridsize; ++i)
+    {
+        const double x0 = (i - 1) * dx;
+        const double h = 0.5 * dx;
+        const double pL = p[i - 1];
+        const double dpL = dp[i - 1];
+        const double pR = p[i];
+        const double dpR = dp[i];
+        const double pM = 0.5 * (pL + pR);
+        const double dpM = 0.5 * (dpL + dpR);
+
+        const double y1 = psi[i - 1];
+        const double z1 = dpsi[i - 1];
+        const double o1v = omega[i - 1];
+
+        const double s1 = dx * PSI_RHS(x0, pL, dpL, y1, z1, o1v, ww);
+        const double r1 = dx * DPSI_RHS(x0, pL, dpL, y1, z1, o1v, ww);
+        const double o1 = dx * OMEGA_RHS(x0, pL, dpL, y1, z1, o1v, ww);
+
+        const double s2 = dx * PSI_RHS(x0 + h, pM, dpM, y1 + 0.5 * s1,
+                                       z1 + 0.5 * r1, o1v + 0.5 * o1, ww);
+        const double r2 = dx * DPSI_RHS(x0 + h, pM, dpM, y1 + 0.5 * s1,
+                                        z1 + 0.5 * r1, o1v + 0.5 * o1, ww);
+        const double o2 = dx * OMEGA_RHS(x0 + h, pM, dpM, y1 + 0.5 * s1,
+                                         z1 + 0.5 * r1, o1v + 0.5 * o1, ww);
+
+        const double s3 = dx * PSI_RHS(x0 + h, pM, dpM, y1 + 0.5 * s2,
+                                       z1 + 0.5 * r2, o1v + 0.5 * o2, ww);
+        const double r3 = dx * DPSI_RHS(x0 + h, pM, dpM, y1 + 0.5 * s2,
+                                        z1 + 0.5 * r2, o1v + 0.5 * o2, ww);
+        const double o3 = dx * OMEGA_RHS(x0 + h, pM, dpM, y1 + 0.5 * s2,
+                                         z1 + 0.5 * r2, o1v + 0.5 * o2, ww);
+
+        const double s4 = dx * PSI_RHS(x0 + dx, pR, dpR, y1 + s3, z1 + r3,
+                                       o1v + o3, ww);
+        const double r4 = dx * DPSI_RHS(x0 + dx, pR, dpR, y1 + s3, z1 + r3,
+                                        o1v + o3, ww);
+        const double o4 = dx * OMEGA_RHS(x0 + dx, pR, dpR, y1 + s3, z1 + r3,
+                                         o1v + o3, ww);
+
+        psi[i] = y1 + (s1 + 2.0 * s2 + 2.0 * s3 + s4) / 6.0;
+        dpsi[i] = z1 + (r1 + 2.0 * r2 + 2.0 * r3 + r4) / 6.0;
+        omega[i] = o1v + (o1 + 2.0 * o2 + 2.0 * o3 + o4) / 6.0;
+        radius_array[i] = i * dx;
+    }
+}
+
+double BosonStarSolution::max_rel_metric_change(
+    const std::vector<double> &old_psi, const std::vector<double> &old_omega) const
+{
+    double max_rel = 0.0;
+    for (int i = 0; i < gridsize; ++i)
+    {
+        const double denom_psi = std::max(fabs(old_psi[i]), 1.0e-14);
+        const double denom_om = std::max(fabs(old_omega[i]), 1.0e-14);
+        max_rel = std::max(max_rel, fabs(psi[i] - old_psi[i]) / denom_psi);
+        max_rel = std::max(max_rel, fabs(omega[i] - old_omega[i]) / denom_om);
+    }
+    return max_rel;
+}
+
+void BosonStarSolution::relax_metric_fixed_profile()
+{
+    const int maxiter = 8;
+    const double tol = 1.0e-10;
+
+    for (int iter = 0; iter < maxiter; ++iter)
+    {
+        const std::vector<double> old_psi = psi;
+        const std::vector<double> old_omega = omega;
+
+        integrate_metric_fixed_profile();
+        PSI_INF = psi[gridsize - 1];
+        OM_INF = omega[gridsize - 1];
+
+        if (fabs(PSI_INF) > 1.0e-14) PSC /= PSI_INF;
+        if (fabs(OM_INF) > 1.0e-14) OMC /= OM_INF;
+
+        integrate_metric_fixed_profile();
+        const double max_rel = max_rel_metric_change(old_psi, old_omega);
+        if (procID() == 0)
+        {
+            std::cout << "Perturbed-profile geometry relaxation iter " << (iter + 1)
+                      << "   max relative update =  " << max_rel << std::endl;
+        }
+        if (max_rel < tol) break;
+    }
+}
 
 void BosonStarSolution::main()
 {
     // finds the eigenvalue corresponding to intitial metric central values.
-    // WW is big then it descends to the correct w+ and w- then uses interval
-    // bisection to find best ww to machine precision
+    // For ground-state solitonic stars the original monotonicity-based search
+    // is adequate. For excited states we must bracket the desired number of
+    // zero crossings explicitly.
 
-    WW = find_WW_soliton();
-    ww = ww_IB_soliton(0, WW);
+    if (solitonic && EIGEN == 0)
+    {
+        WW = find_WW_soliton();
+        ww = ww_IB_soliton(0.0, WW);
+    }
+    else
+    {
+        WW = find_WW();
+        lower_ww = ww_min(WW);
+        upper_ww = ww_max(WW, lower_ww);
+        ww = ww_IB(lower_ww, upper_ww);
+    }
+
+    // ww_IB* returns the frequency, but the current arrays still correspond to
+    // the final bisection midpoint. Re-integrate at the returned frequency
+    // before locating the truncation point.
+    initialise();
+    rk4(ww);
+    fix();
     mid_int = find_midint();
 
     // initialise();
     // rk4(.445); //0.428438
     // fix();
-    std::cout << mid_int << ", " << mid_int * dx << std::endl;
+    if (procID() == 0)
+    {
+        std::cout << mid_int << ", " << mid_int * dx << std::endl;
+    }
 
     // force the scalar field to zero after the turning point and reintegrate
     // the lapse and shift
@@ -43,10 +295,22 @@ void BosonStarSolution::main()
     {
         PSC /= PSI_INF;
         OMC /= OM_INF;
-        WW = find_WW_soliton();
-        ww = ww_IB_soliton(0, WW);
-        mid_int = find_midint();
+        if (solitonic && EIGEN == 0)
+        {
+            WW = find_WW_soliton();
+            ww = ww_IB_soliton(0.0, WW);
+        }
+        else
+        {
+            WW = find_WW();
+            lower_ww = ww_min(WW);
+            upper_ww = ww_max(WW, lower_ww);
+            ww = ww_IB(lower_ww, upper_ww);
+        }
+        initialise();
+        rk4(ww);
         fix();
+        mid_int = find_midint();
         force_flat(mid_int);
         rk4_asymp(mid_int - 1, false, ww);
         // calculate the ADM mass and aspect mass at the edge of physical
@@ -83,11 +347,36 @@ void BosonStarSolution::main()
                radius_array[gridsize - 1] * radius_array[gridsize - 1];
     aspect_mass =
         2. * radius_array[gridsize - 1] * (sqrt(psi[gridsize - 1]) - 1.);
-    std::cout << "Central Density : " << p[0] << ", ADM mass : " << adm_mass
-              << ", aspect mass : " << aspect_mass << ", w : " << sqrt(ww)
-              << ", r99 : " << get_r(0.99) << ", mass error : "
-              << fabs(2. * (aspect_mass - adm_mass) / (adm_mass + aspect_mass))
-              << std::endl;
+    if (procID() == 0)
+    {
+        std::cout << "Central Density : " << p[0] << ", ADM mass : " << adm_mass
+                  << ", aspect mass : " << aspect_mass << ", w : " << sqrt(ww)
+                  << ", r99 : " << get_r(0.99) << ", mass error : "
+                  << fabs(2. * (aspect_mass - adm_mass) / (adm_mass + aspect_mass))
+                  << std::endl;
+    }
+
+    if (m_profile_mode == 1 && fabs(m_gauss_eps) > 0.0)
+    {
+        resolve_gaussian_parameters();
+        if (procID() == 0)
+        {
+            std::cout << "Applying perturbed-profile mode to 1D boson-star solver" << std::endl;
+        }
+        apply_perturbation_to_profile();
+        relax_metric_fixed_profile();
+        adm_mass = -psi[gridsize - 1] * dpsi[gridsize - 1] *
+                   radius_array[gridsize - 1] * radius_array[gridsize - 1];
+        aspect_mass =
+            2. * radius_array[gridsize - 1] * (sqrt(psi[gridsize - 1]) - 1.);
+        if (procID() == 0)
+        {
+            std::cout << "Perturbed profile : Central Density : " << p[0]
+                      << ", ADM mass : " << adm_mass
+                      << ", aspect mass : " << aspect_mass << ", w : " << sqrt(ww)
+                      << ", r99 : " << get_r(0.99) << std::endl;
+        }
+    }
 
 }
 
@@ -142,25 +431,39 @@ void BosonStarSolution::force_flat(const int iter_crit)
 // finds the integer index at which the scalar field needs to be truncated
 int BosonStarSolution::find_midint()
 {
-    int crossings = 0, mid_int;
+    const int target_crossings = static_cast<int>(EIGEN);
+    int crossings_seen = 0;
+    int mid_int = 0;
+    bool found_target = (target_crossings <= 0);
 
-    // follow the correct amount of crossings
+    // Find the first point after the desired zero crossing.
     for (int i = 0; i < gridsize - 1; ++i)
     {
-        if (crossings == EIGEN)
-        {
-            mid_int = i;
-            break;
-        }
         if (p[i] * p[i + 1] < 0.)
         {
-            crossings += 1;
+            ++crossings_seen;
+            if (!found_target && crossings_seen == target_crossings)
+            {
+                mid_int = i + 1;
+                found_target = true;
+                break;
+            }
         }
     }
 
-    // climb the hill if crossings != 0, this will exit loop immediately if
-    // there is no crossings
-    for (int i = mid_int + 5; i < gridsize - 1; ++i)
+    if (!found_target)
+    {
+        std::cout << "find_midint: insufficient zero crossings. target = "
+                  << target_crossings << ", found = " << crossings_seen
+                  << ", sqrt(ww) = " << sqrt(ww) << std::endl;
+        return gridsize - 1;
+    }
+
+    // Climb to the local extremum following the last required node. For the
+    // ground state this simply starts near the origin.
+    int start_index = mid_int + 5;
+    if (start_index > gridsize - 2) start_index = gridsize - 2;
+    for (int i = start_index; i < gridsize - 1; ++i)
     {
         if (fabs(p[i + 1]) < fabs(p[i]))
         {
@@ -169,12 +472,13 @@ int BosonStarSolution::find_midint()
         }
     }
 
-    for (int i = mid_int + 5; i < gridsize - 1; ++i)
+    start_index = mid_int + 5;
+    if (start_index > gridsize - 2) start_index = gridsize - 2;
+    for (int i = start_index; i < gridsize - 1; ++i)
     {
         if (fabs(p[i + 1]) > fabs(p[i]))
         {
             mid_int = i;
-            // std::cout << "Truncation error: " << p[i]/PC << std::endl;
             return mid_int;
         }
     }
@@ -248,7 +552,7 @@ double BosonStarSolution::ww_max(const double WW_, const double lower_ww_)
     double ww_, upper_ww_;
     for (int i = 0; i < accuracy; i++)
     {
-        ww_ = lower_ww + WW_ * ((double)i) / ((double)accuracy);
+        ww_ = lower_ww_ + WW_ * ((double)i) / ((double)accuracy);
         initialise();
         rk4(ww_);
         fix();
@@ -582,9 +886,15 @@ double BosonStarSolution::DP_RHS(const double x, const double P,
                                  const double ww_)
 {
     double r = ((x == 0.) ? eps : x);
+    double origin_fac = ((x == 0.) ? (1. / 3.) : 1.); //accounts for limit r->0
+
     double DOM = OMEGA_RHS(x, P, DP, PSI, DPSI, OM, ww_);
-    return P * PSI * PSI * (DV(P) - ww_ / (OM * OM)) -
-           DP * (DOM / OM + DPSI / PSI + 2. / r);
+
+//    return P * PSI * PSI * (DV(P) - ww_ / (OM * OM)) -
+//           DP * (DOM / OM + DPSI / PSI + 2. / r);
+
+    return origin_fac * (P * PSI * PSI * (DV(P) - ww_ / (OM * OM)) -
+           DP * (DOM / OM + DPSI / PSI + 2. / r));
 }
 
 double BosonStarSolution::PSI_RHS(const double x, const double P,
@@ -602,10 +912,16 @@ double BosonStarSolution::DPSI_RHS(const double x, const double P,
                                    const double ww_)
 {
     double r = ((x == 0.) ? eps : x);
-    return 0.5 * DPSI * DPSI / PSI - 2. * DPSI / r -
+//    return 0.5 * DPSI * DPSI / PSI - 2. * DPSI / r -
+//           2. * M_PI * G * PSI *
+//               (PSI * PSI * V(P) + DP * DP +
+//                ww_ * P * P * PSI * PSI / (OM * OM));
+    double origin_fac = ((x == 0.) ? (1. / 3.) : 1.); //accounts for limit r->0
+
+    return origin_fac * (0.5 * DPSI * DPSI / PSI - 2. * DPSI / r -
            2. * M_PI * G * PSI *
                (PSI * PSI * V(P) + DP * DP +
-                ww_ * P * P * PSI * PSI / (OM * OM));
+                ww_ * P * P * PSI * PSI / (OM * OM)));
 }
 
 double BosonStarSolution::OMEGA_RHS(const double x, const double P,
@@ -895,6 +1211,21 @@ void BosonStarSolution::set_initialcondition_params(
     lambda = m_params_potential.phi4_coeff;
     solitonic = m_params_potential.solitonic;
     sigma = m_params_potential.sigma_soliton;
+    m_profile_mode = m_params_BosonStar.bs_profile_mode;
+    m_perturb_type = m_params_BosonStar.bs_perturb_type;
+    m_gauss_eps = m_params_BosonStar.bs_gauss_eps;
+
+    m_gauss_r0_abs = m_params_BosonStar.bs_gauss_r0;
+    m_gauss_sigma_abs = m_params_BosonStar.bs_gauss_sigma;
+    m_gauss_r0 = m_gauss_r0_abs;
+    m_gauss_sigma = m_gauss_sigma_abs;
+
+    m_gauss_r0_mode = m_params_BosonStar.bs_gauss_r0_mode;
+    m_gauss_r0_fraction = m_params_BosonStar.bs_gauss_r0_fraction;
+    m_gauss_sigma_mode = m_params_BosonStar.bs_gauss_sigma_mode;
+    m_gauss_sigma_fraction = m_params_BosonStar.bs_gauss_sigma_fraction;
+    m_gauss_radius_fraction_ref =
+        m_params_BosonStar.bs_gauss_radius_fraction_ref;
     L = max_r * 1.05; // just to make sure the function domain is slightly
                       // larger than the required cube
     dx = L / (gridsize - 1);
@@ -904,5 +1235,66 @@ void BosonStarSolution::shout() const
 {
     std::cout << "Haliboombah!" << std::endl;
 }
+
+
+void BosonStarSolution::broadcast_from_root()
+{
+#ifdef CH_MPI
+    auto bcast_int = [](int &value)
+    { MPI_Bcast(&value, 1, MPI_INT, 0, Chombo_MPI::comm); };
+    auto bcast_double = [](double &value)
+    { MPI_Bcast(&value, 1, MPI_DOUBLE, 0, Chombo_MPI::comm); };
+    auto bcast_vec = [](std::vector<double> &vec)
+    {
+        int n = static_cast<int>(vec.size());
+        MPI_Bcast(&n, 1, MPI_INT, 0, Chombo_MPI::comm);
+        if (procID() != 0) vec.resize(n);
+        if (n > 0) MPI_Bcast(vec.data(), n, MPI_DOUBLE, 0, Chombo_MPI::comm);
+    };
+
+    bcast_double(MM);
+    bcast_double(PC);
+    bcast_double(G);
+    bcast_double(PSC);
+    bcast_double(OMC);
+    bcast_double(lambda);
+    bcast_double(sigma);
+    bcast_double(EIGEN);
+    bcast_int(gridsize);
+    bcast_int(adaptive_buffer);
+    bcast_double(L);
+    bcast_double(dx);
+    bcast_double(WW);
+    bcast_double(ww);
+    bcast_double(OM_INF);
+    bcast_double(PSI_INF);
+    bcast_int(mid_int);
+    bcast_double(upper_ww);
+    bcast_double(lower_ww);
+    bcast_double(middle_ww);
+    bcast_double(adm_mass);
+    bcast_double(aspect_mass);
+    bcast_int(m_profile_mode);
+    bcast_int(m_perturb_type);
+    bcast_double(m_gauss_eps);
+    bcast_double(m_gauss_r0_abs);
+    bcast_double(m_gauss_sigma_abs);
+    bcast_double(m_gauss_r0);
+    bcast_double(m_gauss_sigma);
+    bcast_int(m_gauss_r0_mode);
+    bcast_int(m_gauss_sigma_mode);
+    bcast_double(m_gauss_r0_fraction);
+    bcast_double(m_gauss_sigma_fraction);
+    bcast_double(m_gauss_radius_fraction_ref);
+
+    bcast_vec(p);
+    bcast_vec(dp);
+    bcast_vec(psi);
+    bcast_vec(dpsi);
+    bcast_vec(omega);
+    bcast_vec(radius_array);
+#endif
+}
+
 
 #endif /* BOSONSTARSOLUTION_IMPL_HPP_ */

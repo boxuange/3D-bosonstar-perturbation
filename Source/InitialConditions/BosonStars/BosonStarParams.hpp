@@ -26,6 +26,26 @@ struct BosonStar_params_t
     double BS_rapidity;
     std::array<double, CH_SPACEDIM>
         star_centre; //!< coordinates of the centre of the star
+
+
+    // Optional perturbed-profile controls for the 1D single-star solver.
+    // Defaults are read in SimulationParameters.hpp, so existing params.txt files
+    // remain valid if these keys are absent.
+    int bs_profile_mode;   //!< 0 = equilibrium, 1 = perturbed_profile
+    int bs_perturb_type;   //!< 0 = gaussian_multiplicative, 1 = gaussian_additive
+    double bs_gauss_eps;   //!< Gaussian amplitude
+    double bs_gauss_r0;    //!< Gaussian centre radius, if absolute mode is used
+    double bs_gauss_sigma; //!< Gaussian width, if absolute mode is used
+
+    // Gaussian position/width modes.
+    // mode = 0: use the absolute value above.
+    // mode = 1: use fraction * R_ref, where R_ref is the profile outer radius
+    //           defined by |p(r)|/max|p| = bs_gauss_radius_fraction_ref.
+    int bs_gauss_r0_mode;
+    double bs_gauss_r0_fraction;
+    int bs_gauss_sigma_mode;
+    double bs_gauss_sigma_fraction;
+    double bs_gauss_radius_fraction_ref;
 };
 
 #endif /* BOSONSTARPARAMS_HPP_ */

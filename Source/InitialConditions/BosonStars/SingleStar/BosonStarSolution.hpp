@@ -2,6 +2,8 @@
 #ifndef BOSONSTARSOLUTION_HPP_
 #define BOSONSTARSOLUTION_HPP_
 
+#include <vector>
+
 class BosonStarSolution
 {
 
@@ -27,6 +29,26 @@ class BosonStarSolution
     double adm_mass, aspect_mass;
     double eps = 10e-20;
     double ww_tolerance = 10e-20;
+
+    // Optional perturbed-profile mode (kept minimal to fit existing 2D tree)
+    int m_profile_mode = 0;   // 0 = equilibrium, 1 = perturbed_profile
+    int m_perturb_type = 0;   // 0 = multiplicative, 1 = additive
+    double m_gauss_eps = 0.0;
+
+    // Absolute inputs read from params.txt
+    double m_gauss_r0_abs = 0.0;
+    double m_gauss_sigma_abs = 1.0;
+
+    // Resolved absolute values actually used by gaussian_factor(r)
+    double m_gauss_r0 = 0.0;
+    double m_gauss_sigma = 1.0;
+
+    // Relative Gaussian controls
+    int m_gauss_r0_mode = 0;       // 0 = absolute, 1 = fractional R_ref
+    int m_gauss_sigma_mode = 0;    // 0 = absolute, 1 = fractional R_ref
+    double m_gauss_r0_fraction = 0.0;
+    double m_gauss_sigma_fraction = 0.0;
+    double m_gauss_radius_fraction_ref = 1.0e-2;
 
     std::vector<double> p;            // scalar field modulus
     std::vector<double> dp;           // scalar field modulus gradient
@@ -71,6 +93,17 @@ class BosonStarSolution
     double V(const double P);
     double DV(const double P);
 
+    void store_background_solution();
+    void apply_perturbation_to_profile();
+    void rebuild_dp_from_p();
+    void integrate_metric_fixed_profile();
+    void relax_metric_fixed_profile();
+    double gaussian_factor(const double r) const;
+    double compute_profile_outer_radius(const double frac) const;
+    void resolve_gaussian_parameters();
+    double max_rel_metric_change(const std::vector<double> &old_psi,
+                                 const std::vector<double> &old_omega) const;
+
   public:
     BosonStarSolution();
     void set_initialcondition_params(BosonStar_params_t m_params_BosonStar,
@@ -86,6 +119,7 @@ class BosonStarSolution
     double get_w() const;
     double get_r(const double frac) const;
     void shout() const;
+    void broadcast_from_root();
     void main();
 };
 

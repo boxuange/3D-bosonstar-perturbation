@@ -2,21 +2,21 @@
 
 verbosity = 0
 chk_prefix = ScalarField_
-plot_prefix = ScalarField_plot_
-#restart_file = hdf5/ScalarField_000000_16box.3d.hdf5
+plot_prefix = ScalarFieldp_
+#restart_file = ScalarField_
 
 # Set up grid spacings and regrid params
 # NB - the N values need to be multiples of block_factor
-N1 = 128
-N2 = 64
-N3 = 64
+N1 = 256
+N2 = 256
+N3 = 128
 
 # Length of longest box side, dx_coarsest = L/N(max)
 # NB if non cubic, this determines dx for all sides
-L  = 128
+L = 512
 
 # robin's manual grid centre variable
-robin_manual_origin 128. 128. 0. # currently unused
+robin_manual_origin 32. 32. 0. # currently unused
 
 # Regridding
 # Thresholds on the change across a cell which prompts regrid
@@ -26,14 +26,14 @@ regrid_threshold_chi = 0.3
 
 # Level data
 # Maximum number of times you can regrid above coarsest level
-max_level = 0 # There are (max_level+1) grids, so min is zero
+max_level = 6 # There are (max_level+1) grids, so min is zero
 # Frequency of regridding at each level
 # Need one for each level, ie max_level+1 items
 # Generally you do not need to regrid frequently on every level
 # Level Regridding: 0   1   2   3   4   5   6   7   8   9  10
 regrid_interval =   0   1   0   0   0   0   0   0   0   0   0
 # Max and min box size - for load balancing
-max_box_size = 16
+max_box_size = 32
 min_box_size = 16
 # Determines how exactly regridding tries to fit the tagging
 fill_ratio = 0.7
@@ -44,8 +44,8 @@ isPeriodic = 0 0 0
 # if not periodic, then specify the boundary type
 # 0 = static, 1 = sommerfeld, 2 = reflective
 # (see BoundaryConditions.hpp for details)
-hi_boundary = 1 1 1
-lo_boundary = 1 1 2
+hi_boundary = 0 0 0
+lo_boundary = 0 0 2
 
 # if sommerfeld boundaries selected, must select
 # asymptotic values (in order given by UserVariables.hpp)
@@ -59,14 +59,15 @@ vars_parity            = 0 0 4 6 0 5 0    #chi and hij
                          0 0 0 0          #phi and Pi
 
 
-vars_parity_diagnostic = 0                # mod_phi
-                         0 0              # Madm Jadm
-                         0                # N
-                         0 1 2 3          # Ham Mom1 Mom2 Mom3
-                         0 7              # Weyl4_Re Weyl4_Im
-                         0 1 2 3          # rho s1 s2 s3
-                         0 4 6 0 5 0      # s11 s12 s13 s22 s23 s33
-                         0 0 0            # Qphi_density Fphi_flux Sphi_source
+vars_parity_diagnostic = 0 1 2 3          #Ham and Mom
+                         0                #modphi
+                         0 0              #ADM mass and J
+                         0                #N
+                         0 1 2 3          #H,mom constraints
+                         0 7              #Weyl4 re im
+                         0 1 2 3          #Stresstensor rho s1 s2 s3
+                         0 4 6 0 5 0      #Stresstensor s11 s12 s13 s22 s23 s33
+                         0 0 0            #Qphi Fphi Sphi
 
 # if reflective boundaries selected, must set
 # parity of all vars (in order given by UserVariables.hpp)
@@ -89,9 +90,9 @@ vars_asymptotic_values = 1.0 1.0 0.0 0.0 1.0 0.0 1.0 #chi and hij
 # dt will be dx*dt_multiplier on each grid level
 # HDF5files are written every dt = L/N*dt_multiplier*checkpoint_interval
 checkpoint_interval = 10000
-plot_interval = 1
+plot_interval = 10000
 dt_multiplier = 0.25
-stop_time = 100
+stop_time = 700
 
 #Lapse evolution
 lapse_power = 1.0
@@ -124,8 +125,8 @@ calculate_constraint_violations = 1
 calculate_noether_charge = 1
 
 # Vars to write to plot files
-num_plot_vars = 6
-plot_vars = rho chi Ham Mom1 Mom2 Mom3
+num_plot_vars = 2
+plot_vars = rho mod_phi
 
 # Vars to output infinity norm for at end of coarse time steps
 num_vars_inf_norm = 3
@@ -136,35 +137,35 @@ vars_inf_norm = 0 7 15 # chi, K, Gamma1
 # G_Newton = 0.07957747154594767 # 1/(4pi)
 
 # BosonStar Initial data parameters
-central_amplitude_CSF = 0.04 # 0.17 # 0.02820947917 #0.0733 # 0.02820947917 # 0.0733 # near kaup limit
+central_amplitude_CSF = 0.0875 # 0.17 # 0.02820947917 #0.0733 # 0.02820947917 # 0.0733 # near kaup limit
 phase = 0.0
-eigen = 0 # accepts ints < 20, radial excitation mode. If you really need eigen>=20 ask Robin
-gridpoints = 200000
+eigen = 2 # accepts ints < 20, radial excitation mode. If you really need eigen>=20 ask Robin
+gridpoints = 400001
 BS_binary = true # make false for one star
 BS_BH_binary = false # make false for 2 stars, true for one star and one bh
-BS_rapidity = 0.05004172927849127 # 20.14 # 0.09024418785614682 # 0.1003353 # 1.32 # 0.05004 is v = 1/20, 0.1003353 is v = 1/10
+BS_rapidity = 0.100335 # 20.14 # 0.09024418785614682 # 0.1003353 # 1.32 # 0.05004 is v = 1/20, 0.1003353 is v = 1/10
 BS_impact_parameter = 0.0 #separation perpendicular to boost, y
-BS_separation = 60 #separation parallel to boost, x
+BS_separation = 80.0 #separation parallel to boost, x
 BlackHoleMass = 0.0 # makes an isotropic black hole at the offset position, make sure BS_separation =/= 0
-use_thomas_trick = false
+use_thomas_trick = true
 print_asymptotics = true
 
 
 # centre of the star - only uncomment if you want star off centre
-star_centre = 64.0 32.0 32.0
+star_centre = 256.0 256.0 0
 
 # Potential params
 scalar_mass = 1.0
-phi4_coeff = 0.0
+phi4_coeff = 400.0
 solitonic = false # if false, next line is irrelevant. Make true for solitonic potential
-sigma_soliton = 0.0 # try central density ~ 0.05, the soliton is very sensitive
+sigma_soliton = 0.2 # try central density ~ 0.05, the soliton is very sensitive
 
 # Extraction params
-activate_extraction = false
+activate_extraction = true
 
 # Mass extraction params
-mass_extraction_center = 64.0 32.0 32.0
-activate_mass_extraction = 0
+mass_extraction_center = 256.0 256.0 0
+activate_mass_extraction = 1
 num_mass_extraction_radii = 3
 mass_extraction_radii = 6. 8. 10.
 mass_extraction_levels = 0 0 0
@@ -173,10 +174,10 @@ num_points_theta_mass = 24
 
 # GW extraction params
 #default center to grid center, uncomment to change
-extraction_center = 64.0 32.0 32.0
-activate_gw_extraction = 0
+extraction_center = 256.0 256.0 0
+activate_gw_extraction = 1
 num_extraction_radii = 1
-extraction_radii = 140 # can use extraction_radius for one radius
+extraction_radii = 120 # can use extraction_radius for one radius
 extraction_levels = 0 0 0 # can use extraction_level for one radius
 num_points_phi = 64 64 64
 num_points_theta = 60
@@ -194,7 +195,7 @@ flux_number_of_radii = 3
 flux_write_extraction = true
 flux_num_theta = 60
 flux_num_phi = 24
-flux_extraction_centre = 64.0 32.0 32.0 # can specify, but defaults to L/2,L/2,L/2.
+flux_extraction_centre = 256.0 256.0 0 # can specify, but defaults to L/2,L/2,L/2.
 flux_extraction_radii =  10. 20. 30.
 flux_extraction_levels = 0 0 0
 
@@ -203,14 +204,14 @@ number_of_stars = 2
 initial_star_centres = 0. 10. 0. 0. -10. 0. ## default x is opposite sign to y
 star_track_resolution = 31
 star_track_width = 6.
-star_track_centre = 64.0 32.0 32.0 # deafults to L/2 L/2 L/2
+star_track_centre = 32 32 0 # deafults to L/2 L/2 L/2
 star_track_level = 0
 
 
 
 # ADM extraction
 num_extraction_radii_ADM = 3
-extraction_radii_ADM = 180. 200. 220.
+extraction_radii_ADM = 160. 170. 180.
 extraction_levels_ADM = 2 1 0
 extraction_extrapolation_order_ADM = 3 # 2 or 3
 extraction_extrapolation_radii_ADM = 0 1 2
@@ -224,4 +225,73 @@ pout_subpath = "pout"
 data_subpath = "data"
 
 
+# ===========================================================
+# Optional boson-star profile perturbation controls
+# ===========================================================
+# These options are read by the updated SingleStar/BosonStarSolution files.
+# The defaults below leave the equilibrium profile unchanged.
 
+bs_profile_mode = 0
+
+# 0 = multiplicative: phi -> phi * (1 + eps * Gaussian)
+# 1 = additive:       phi -> phi + eps * Gaussian
+bs_perturb_type = 0
+bs_gauss_eps = 0.0
+
+# r0 mode:
+# 0 = absolute radius: r0 = bs_gauss_r0
+# 1 = relative radius: r0 = bs_gauss_r0_fraction * R_ref
+bs_gauss_r0_mode = 0
+bs_gauss_r0 = 10.0
+bs_gauss_r0_fraction = 0.10
+
+# sigma mode:
+# 0 = absolute width: sigma = bs_gauss_sigma
+# 1 = relative width: sigma = bs_gauss_sigma_fraction * R_ref
+bs_gauss_sigma_mode = 0
+bs_gauss_sigma = 2.0
+bs_gauss_sigma_fraction = 0.03
+
+# R_ref is defined by |phi(R_ref)| / max(|phi|) = this value.
+bs_gauss_radius_fraction_ref = 1.0e-2
+
+
+# ===========================================================
+# 3D node / shell / morphology / collision-time diagnostics
+# ===========================================================
+# These diagnostics are 3D analogues of the 2D/Cartoon workflow.
+# They do not change the evolution.
+
+activate_node_tracking = 1
+node_tracking_num_points = 1024
+node_tracking_max_radius = 100.0
+node_tracking_rel_tol = 1.0e-8
+node_tracking_min_abs_phi = 1.0e-12
+node_tracking_support_rel_tol = 1.0e-3
+node_tracking_lobe_rel_tol = 5.0e-3
+node_tracking_chi_reliable_min = 1.0e-2
+node_tracking_center = 256.0 256.0 0.0
+
+activate_shell_diagnostics = 1
+shell_diagnostic_num_x = 320
+shell_diagnostic_num_y = 320
+shell_diagnostic_max_radius = 100.0
+
+activate_morphology_diagnostics = 1
+morphology_axis_fraction = 0.10
+morphology_off_axis_fraction = 0.20
+morphology_peak_rel_threshold = 0.25
+morphology_peak_min_separation = 3
+morphology_chain_score_threshold = 0.05
+morphology_ring_score_threshold = 0.05
+morphology_chain_axis_min = 0.30
+morphology_chain_offaxis_factor = 0.75
+morphology_bridge_threshold = 0.35
+morphology_min_rho_rel = 1.0e-3
+morphology_min_weight_rel = 1.0e-3
+
+activate_collision_timeline_diagnostics = 1
+collision_sustained_outputs = 3
+collision_contact_bridge_threshold = 0.10
+collision_common_bridge_threshold = 0.35
+collision_strong_bridge_threshold = 0.50

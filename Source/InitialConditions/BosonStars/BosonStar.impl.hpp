@@ -11,6 +11,10 @@
 #define BOSONSTAR_IMPL_HPP_
 
 #include "BosonStarSolution.hpp" //for BosonStarSolution class
+#include "SPMD.H"
+#ifdef CH_MPI
+#include <mpi.h>
+#endif
 
 inline BosonStar::BosonStar(BosonStar_params_t a_params_BosonStar,
                             Potential::params_t a_params_potential,
@@ -25,14 +29,26 @@ void BosonStar::compute_1d_solution(const double max_r)
 {
     try
     {
-        // set initial parameters and then run the solver (didnt put it in the
-        // constructor)
-        pout() << "Setting initial conditions" << endl;
+        // Every rank needs the storage, but only rank 0 should do the expensive
+        // 1D shooting solve. The finished profile is then broadcast to the
+        // remaining MPI ranks. This is important for excited states, where
+        // repeated independent shooting on many MPI ranks can be slow or fragile.
         m_1d_sol.set_initialcondition_params(m_params_BosonStar,
                                              m_params_potential, max_r);
-        pout() << "run m_1d_sol.main()" << endl;
-        m_1d_sol.main();
-        pout() << "completed m_1d_sol.main()" << endl;
+
+        if (procID() == 0)
+        {
+            pout() << "Setting initial conditions" << endl;
+            pout() << "run m_1d_sol.main()" << endl;
+            m_1d_sol.main();
+            pout() << "completed m_1d_sol.main()" << endl;
+        }
+
+        m_1d_sol.broadcast_from_root();
+
+#ifdef CH_MPI
+        MPI_Barrier(Chombo_MPI::comm);
+#endif
     }
     catch (std::exception &exception)
     {
@@ -138,19 +154,19 @@ template <class data_t> void BosonStar::compute(Cell<data_t> current_cell) const
     double omega_prime_p = m_1d_sol.get_dlapse_interp(r_p);
     double psi_p = m_1d_sol.get_psi_interp(r_p);
     double psi_prime_p = m_1d_sol.get_dpsi_interp(r_p);
-    double pc_os_p = psi_p * psi_p * c_ * c_ - omega_p * omega_p * s_ * s_;  
+    double pc_os_p = psi_p * psi_p * c_ * c_ - omega_p * omega_p * s_ * s_;
 
 
     if (binary)
     {
-        if (use_thomas_trick) 
+        if (use_thomas_trick)
         {
             helferLL[1][1] = psi_p * psi_p;
             helferLL[2][2] = psi_p * psi_p;
             helferLL[0][0] = pc_os_p;
-            
+
         }
-        else 
+        else
         {
             helferLL[1][1] = 1.;
             helferLL[2][2] = 1.;
@@ -170,7 +186,7 @@ template <class data_t> void BosonStar::compute(Cell<data_t> current_cell) const
                               << ", h22 = " << h22_inf << ", chi inf = " <<
                               chi_inf << std::endl;}
         }
-    } 
+    }
 
 
 
@@ -249,7 +265,7 @@ template <class data_t> void BosonStar::compute(Cell<data_t> current_cell) const
         FOR2(i, j) K2 += gammaUU_2[i][j] * KLL_2[i][j];
     }
 
-    // superpose solutions, if there is only one star then g_ij_2 = 0 and helfer_ij = 0 
+    // superpose solutions, if there is only one star then g_ij_2 = 0 and helfer_ij = 0
     g_xx = g_xx_1 + g_xx_2 - helferLL[0][0];
     g_yy = g_yy_1 + g_yy_2 - helferLL[1][1];
     g_zz = g_zz_1 + g_zz_2 - helferLL[2][2];
